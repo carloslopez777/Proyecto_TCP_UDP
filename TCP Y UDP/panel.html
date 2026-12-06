@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel de monitoreo - Chat TCP/UDP</title>
+<style>
+  :root {
+    --bg:#f4f5f7; --card:#ffffff; --texto:#1c1f24; --suave:#6b7280; --borde:#e2e5ea;
+    --acento:#2563eb; --ok:#16a34a; --mal:#dc2626; --aviso:#d97706; --msg:#eef2ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0f1115; --card:#181b21; --texto:#e6e8ec; --suave:#9aa1ad; --borde:#2a2f38;
+      --acento:#6ea0ff; --ok:#4ade80; --mal:#f87171; --aviso:#fbbf24; --msg:#202741;
+    }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--texto); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:14px 20px; background:var(--card); border-bottom:1px solid var(--borde); }
+  h1 { font-size:18px; margin:0; }
+  h2 { font-size:14px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--suave); }
+  main { padding:16px 20px; display:grid; gap:16px; max-width:1300px; margin:0 auto; }
+  .badge { padding:3px 10px; border-radius:99px; font-weight:600; font-size:12px; color:#fff; background:var(--suave); }
+  .badge.ok { background:var(--ok); } .badge.mal { background:var(--mal); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .card, section { background:var(--card); border:1px solid var(--borde); border-radius:10px; padding:14px; }
+  .card .n { font-size:24px; font-weight:700; } .card .l { color:var(--suave); font-size:12px; }
+  .card.udp .n { color:var(--acento); } .card.warn .n { color:var(--aviso); }
+  .dos { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:16px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--borde); vertical-align:top; }
+  th { color:var(--suave); font-weight:600; }
+  .scroll { max-height:300px; overflow:auto; }
+  .tag { font-size:11px; font-weight:700; padding:1px 7px; border-radius:6px; background:var(--borde); }
+  .tag.TCP,.tag.HTTP { color:var(--acento); } .tag.UDP { color:var(--aviso); }
+  .tag.ERROR { color:var(--mal); } .tag.PRESENCIA { color:var(--ok); }
+  svg { width:100%; height:130px; display:block; }
+  .leyenda { display:flex; gap:16px; font-size:12px; color:var(--suave); margin-top:6px; }
+  .punto { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; }
+  .chat-barra { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+  select,input[type=text],button { font:inherit; padding:6px 10px; border:1px solid var(--borde); border-radius:8px; background:var(--bg); color:var(--texto); }
+  button { cursor:pointer; background:var(--acento); color:#fff; border:none; }
+  #chatLista { height:340px; overflow:auto; border:1px solid var(--borde); border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:8px; background:var(--bg); }
+  .m { background:var(--msg); padding:7px 10px; border-radius:8px; max-width:85%; word-wrap:break-word; }
+  .m .q { font-size:11px; color:var(--suave); } .m img { max-width:260px; max-height:200px; border-radius:6px; display:block; margin-top:6px; }
+  .m a { color:var(--acento); }
+  #texto { flex:1; min-width:160px; }
+  .vacio { color:var(--suave); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel de monitoreo &middot; Chat TCP/UDP</h1>
+  <div><span id="estado" class="badge">Conectando...</span> &nbsp; <span class="vacio">Activo: <b id="uptime">-</b></span></div>
+</header>
+
+<main>
+  <div class="cards" id="tarjetas"></div>
+
+  <div class="dos">
+    <section>
+      <h2>Tráfico (bytes por segundo)</h2>
+      <svg id="grafica" viewBox="0 0 400 130" preserveAspectRatio="none" role="img" aria-label="Gráfica de tráfico"></svg>
+      <div class="leyenda">
+        <span><i class="punto" style="background:var(--acento)"></i>Recibidos <b id="vRx">0</b>/s</span>
+        <span><i class="punto" style="background:var(--ok)"></i>Enviados <b id="vTx">0</b>/s</span>
+      </div>
+    </section>
+    <section>
+      <h2>Salas y usuarios en línea (presencia UDP)</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Sala</th><th>Mensajes</th><th>Archivos</th><th>En línea</th></tr></thead>
+        <tbody id="tablaSalas"></tbody>
+      </table></div>
+    </section>
+  </div>
+
+  <div class="dos">
+    <section>
+      <h2>Registro de conexiones y eventos</h2>
+      <div class="chat-barra">
+        <select id="filtro">
+          <option value="">Todos</option><option>TCP</option><option>HTTP</option>
+          <option>UDP</option><option>PRESENCIA</option><option>ERROR</option>
+        </select>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Hora</th><th>Tipo</th><th>Detalle</th></tr></thead>
+        <tbody id="tablaLog"></tbody>
+      </table></div>
+    </section>
+
+    <section>
+      <h2>Chat en vivo</h2>
+      <div class="chat-barra">
+        <select id="selSala"></select>
+        <input type="text" id="usuario" value="panel" size="10" maxlength="32" aria-label="Usuario">
+      </div>
+      <div id="chatLista"><span class="vacio">Elige una sala.</span></div>
+      <div class="chat-barra" style="margin-top:10px">
+        <input type="text" id="texto" placeholder="Escribe un mensaje y pulsa Enter" maxlength="2000">
+        <button id="btnEnviar">Enviar</button>
+        <button id="btnArchivo" type="button">Archivo</button>
+        <input type="file" id="archivo" hidden>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmtBytes = n => n < 1024 ? n + " B" : n < 1048576 ? (n/1024).toFixed(1) + " KB" : (n/1048576).toFixed(2) + " MB";
+const fmtTiempo = s => { const h=Math.floor(s/3600), m=Math.floor(s%3600/60); return (h?h+"h ":"")+m+"m "+(s%60)+"s"; };
+const EXT_IMG = /\.(png|jpe?g|gif|webp|bmp)$/i;
+
+/* ------------------------------ Monitoreo ------------------------------ */
+const histRx = [], histTx = []; let prev = null;
+const TARJETAS = [
+  ["conexiones_activas","Conexiones activas",""], ["conexiones_total","Conexiones totales",""],
+  ["peticiones","Peticiones HTTP",""], ["errores","Errores HTTP","warn"],
+  ["bytes_recibidos","Recibido (TCP)","bytes"], ["bytes_enviados","Enviado (TCP)","bytes"],
+  ["udp_recibidos","Datagramas UDP","udp"], ["udp_perdidos","UDP perdidos","udp warn"],
+  ["udp_desordenados","UDP desordenados","udp warn"], ["udp_invalidos","UDP inválidos","udp warn"]
+];
+function pintarTarjetas(m) {
+  $("tarjetas").replaceChildren(...TARJETAS.map(([k, etiqueta, clase]) => {
+    const d = document.createElement("div"); d.className = "card " + clase.replace("bytes","");
+    const n = document.createElement("div"); n.className = "n";
+    n.textContent = clase.includes("bytes") ? fmtBytes(m[k]) : m[k];
+    const l = document.createElement("div"); l.className = "l"; l.textContent = etiqueta;
+    d.append(n, l); return d;
+  }));
+}
+function pintarGrafica() {
+  const W = 400, H = 130, N = 60;
+  const max = Math.max(1024, ...histRx, ...histTx);
+  const linea = (h, color) => {
+    const pts = h.map((v, i) => `${(i/(N-1))*W},${H - 6 - (v/max)*(H-14)}`).join(" ");
+    return `<polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts}"/>`;
+  };
+  $("grafica").innerHTML = linea(histRx, "var(--acento)") + linea(histTx, "var(--ok)");
+}
+function pintarSalas(salas) {
+  const tb = $("tablaSalas"); tb.replaceChildren();
+  if (!salas.length) { tb.innerHTML = '<tr><td colspan="4" class="vacio">Aún no hay salas.</td></tr>'; return; }
+  for (const s of salas) {
+    const tr = document.createElement("tr");
+    for (const v of [s.sala, s.mensajes, s.archivos, s.en_linea.join(", ") || "-"]) {
+      const td = document.createElement("td"); td.textContent = v; tr.append(td);
+    }
+    tb.append(tr);
+  }
+}
+function pintarLog(log) {
+  const f = $("filtro").value, tb = $("tablaLog"); tb.replaceChildren();
+  const filas = log.filter(r => !f || r.tipo === f).reverse();
+  if (!filas.length) { tb.innerHTML = '<tr><td colspan="3" class="vacio">Sin registros.</td></tr>'; return; }
+  for (const r of filas) {
+    const tr = document.createElement("tr");
+    const t1 = document.createElement("td"); t1.textContent = r.hora;
+    const t2 = document.createElement("td"); const tag = document.createElement("span");
+    tag.className = "tag " + r.tipo; tag.textContent = r.tipo; t2.append(tag);
+    const t3 = document.createElement("td"); t3.textContent = r.detalle;
+    tr.append(t1, t2, t3); tb.append(tr);
+  }
+}
+function actualizarSelector(salas) {
+  const sel = $("selSala"), actual = sel.value;
+  const nombres = salas.map(s => s.sala);
+  if (nombres.join() === [...sel.options].map(o => o.value).join()) return;
+  sel.replaceChildren(...nombres.map(n => new Option(n, n)));
+  if (nombres.includes(actual)) sel.value = actual; else if (nombres.length) cambiarSala();
+}
+async function sondearEstadisticas() {
+  try {
+    const r = await fetch("/estadisticas"); const d = await r.json();
+    $("estado").textContent = "Servidor en línea"; $("estado").className = "badge ok";
+    $("uptime").textContent = fmtTiempo(d.uptime);
+    const m = d.metricas;
+    if (prev) {
+      histRx.push(Math.max(0, m.bytes_recibidos - prev.bytes_recibidos));
+      histTx.push(Math.max(0, m.bytes_enviados - prev.bytes_enviados));
+    } else { histRx.push(0); histTx.push(0); }
+    while (histRx.length < 60) { histRx.unshift(0); histTx.unshift(0); }
+    histRx.splice(0, histRx.length - 60); histTx.splice(0, histTx.length - 60);
+    prev = m;
+    $("vRx").textContent = fmtBytes(histRx[59]); $("vTx").textContent = fmtBytes(histTx[59]);
+    pintarTarjetas(m); pintarGrafica(); pintarSalas(d.salas); pintarLog(d.bitacora); actualizarSelector(d.salas);
+  } catch (e) {
+    $("estado").textContent = "Sin conexión con el servidor"; $("estado").className = "badge mal";
+  }
+}
+$("filtro").addEventListener("change", sondearEstadisticas);
+
+/* ------------------------------ Chat ------------------------------ */
+let ultimoId = 0, salaActual = "";
+function burbuja(m) {
+  const d = document.createElement("div"); d.className = "m";
+  const q = document.createElement("div"); q.className = "q"; q.textContent = `${m.usuario} · ${m.timestamp}`;
+  d.append(q);
+  if (m.tipo === "archivo") {
+    const url = `/archivos/${encodeURIComponent(salaActual)}/${encodeURIComponent(m.nombre)}`;
+    const a = document.createElement("a"); a.href = url; a.textContent = `${m.nombre} (${fmtBytes(m.tamano)})`;
+    a.setAttribute("download", m.nombre);
+    d.append(a);
+    if (EXT_IMG.test(m.nombre)) { const img = document.createElement("img"); img.src = url; img.alt = m.nombre; d.append(img); }
+  } else {
+    const t = document.createElement("div"); t.textContent = m.texto; d.append(t);
+  }
+  return d;
+}
+function cambiarSala() {
+  salaActual = $("selSala").value; ultimoId = 0;
+  $("chatLista").replaceChildren(); sondearChat();
+}
+async function sondearChat() {
+  if (!salaActual) return;
+  try {
+    const r = await fetch(`/salas/${encodeURIComponent(salaActual)}/mensajes?desde=${ultimoId}`);
+    if (!r.ok) return; const d = await r.json();
+    const lista = $("chatLista"), alFinal = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 40;
+    for (const m of d.mensajes) { lista.append(burbuja(m)); ultimoId = m.id; }
+    if (d.mensajes.length && alFinal) lista.scrollTop = lista.scrollHeight;
+  } catch (e) { /* el estado del servidor ya se muestra arriba */ }
+}
+async function enviarTexto() {
+  const texto = $("texto").value.trim(); if (!texto || !salaActual) return;
+  const r = await fetch(`/salas/${encodeURIComponent(salaActual)}/mensajes`, {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({usuario: $("usuario").value.trim(), texto})
+  });
+  if (r.ok) { $("texto").value = ""; sondearChat(); } else alert((await r.json()).mensaje);
+}
+async function enviarArchivo(file) {
+  if (!file || !salaActual) return;
+  const q = `usuario=${encodeURIComponent($("usuario").value.trim())}&nombre=${encodeURIComponent(file.name)}`;
+  const r = await fetch(`/salas/${encodeURIComponent(salaActual)}/archivos?${q}`, {
+    method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file
+  });
+  if (r.ok) sondearChat(); else alert((await r.json()).mensaje);
+  $("archivo").value = "";
+}
+$("selSala").addEventListener("change", cambiarSala);
+$("btnEnviar").addEventListener("click", enviarTexto);
+$("texto").addEventListener("keydown", e => { if (e.key === "Enter") enviarTexto(); });
+$("btnArchivo").addEventListener("click", () => $("archivo").click());
+$("archivo").addEventListener("change", e => enviarArchivo(e.target.files[0]));
+
+sondearEstadisticas(); setInterval(sondearEstadisticas, 1000); setInterval(sondearChat, 1000);
+</script>
+</body>
+</html>
